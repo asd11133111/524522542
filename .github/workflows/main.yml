@@ -41,17 +41,44 @@ jobs:
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 
+      - name: Locate patch dir
+        id: patchdir
+        # 自动定位 patch 脚本真实位置：上传方式可能是 patch/ 子目录、仓库根、或再套一层文件夹
+        run: |
+          ANCHOR=$(find patchsrc -name inject_license.py -type f 2>/dev/null | head -1)
+          [ -z "$ANCHOR" ] && ANCHOR=$(find patchsrc -name apply_rust_patch.py -type f 2>/dev/null | head -1)
+          if [ -z "$ANCHOR" ]; then
+            echo "::warning::找不到 patch 脚本，patchsrc 内容如下："
+            find patchsrc -maxdepth 4 -type f 2>/dev/null | head -60
+            echo "found=false" >> $GITHUB_OUTPUT
+          else
+            echo "找到 patch 目录: $(dirname "$ANCHOR")"
+            echo "found=true" >> $GITHUB_OUTPUT
+          fi
+
       - name: Apply Rust extension patch
         run: |
+          if [ "${{ steps.patchdir.outputs.found }}" != "true" ]; then
+            echo "::warning::patch 脚本缺失，跳过 Rust 重编"
+            exit 0
+          fi
+          ANCHOR=$(find patchsrc -name inject_license.py -type f 2>/dev/null | head -1)
+          [ -z "$ANCHOR" ] && ANCHOR=$(find patchsrc -name apply_rust_patch.py -type f 2>/dev/null | head -1)
+          PATCH_DIR=$(dirname "$ANCHOR")
           mkdir -p rust-core
           cp -R base/rust-core/. rust-core/
-          # 注入两个扩展函数到 lib.rs / exploit.rs / 头文件
-          PATCH_ROOT=. PATCH_SRC=patchsrc/patch/rust_ext \
-            python3 patchsrc/patch/apply_rust_patch.py
+          PATCH_ROOT=. PATCH_SRC="$PATCH_DIR/rust_ext" python3 "$PATCH_DIR/apply_rust_patch.py"
 
       - name: Rebuild XCFramework
         run: |
-          cp patchsrc/patch/rebuild_xcframework.sh ./rebuild.sh
+          if [ "${{ steps.patchdir.outputs.found }}" != "true" ]; then
+            echo "::warning::patch 脚本缺失，跳过 Rust 重编"
+            exit 0
+          fi
+          ANCHOR=$(find patchsrc -name inject_license.py -type f 2>/dev/null | head -1)
+          [ -z "$ANCHOR" ] && ANCHOR=$(find patchsrc -name apply_rust_patch.py -type f 2>/dev/null | head -1)
+          PATCH_DIR=$(dirname "$ANCHOR")
+          cp "$PATCH_DIR/rebuild_xcframework.sh" ./rebuild.sh
           chmod +x ./rebuild.sh
           ./rebuild.sh
 
@@ -126,14 +153,36 @@ jobs:
             echo "重编 XCFramework 不可用，使用原版（读IMEI/装IPCC 降级为手输+injectFolder）"
           fi
 
-          # 拷贝授权 Swift 源文件与注入脚本
-          # 注意：本仓库上传到根后 checkout 到 patchsrc，脚本在 patchsrc/patch/ 子目录下
+          # 自动定位 patch 脚本真实位置（patch/ 子目录 / 仓库根 / 再套一层文件夹都兼容）
+          ANCHOR=$(find patchsrc -name inject_license.py -type f 2>/dev/null | head -1)
+          if [ -z "$ANCHOR" ]; then
+            echo "::error::找不到 inject_license.py。patchsrc 实际内容："
+            find patchsrc -maxdepth 4 -type f 2>/dev/null | head -80
+            exit 1
+          fi
+          PATCH_DIR=$(dirname "$ANCHOR")
+          echo "patch 目录 = $PATCH_DIR"
+
+          # 完整性检查：缺任何一个都明确报出来，别等到编译才崩
+          MISSING=""
+          for f in LicenseVerifier.swift LicenseGateView.swift inject_license.py; do
+            [ -f "$PATCH_DIR/$f" ] || MISSING="$MISSING $f"
+          done
+          [ -d "$PATCH_DIR/Engine" ] || MISSING="$MISSING Engine/"
+          [ -d "$PATCH_DIR/Views" ] || MISSING="$MISSING Views/"
+          if [ -n "$MISSING" ]; then
+            echo "::error::patch 目录缺少文件：$MISSING"
+            echo " patch 目录 = $PATCH_DIR，实际内容："
+            find "$PATCH_DIR" -maxdepth 3 -type f 2>/dev/null | head -80
+            exit 1
+          fi
+
           mkdir -p patch
-          cp patchsrc/patch/LicenseVerifier.swift patchsrc/patch/inject_license.py ./patch/
-          cp patchsrc/patch/LicenseGateView.swift ./patch/
+          cp "$PATCH_DIR"/LicenseVerifier.swift "$PATCH_DIR"/inject_license.py ./patch/
+          cp "$PATCH_DIR"/LicenseGateView.swift ./patch/
           # 拷贝运营商配置核心模块（Engine/ + Views/）
-          cp -R patchsrc/patch/Engine ./patch/
-          cp -R patchsrc/patch/Views ./patch/
+          cp -R "$PATCH_DIR"/Engine ./patch/
+          cp -R "$PATCH_DIR"/Views ./patch/
           python3 patch/inject_license.py
 
       - name: Generate Xcode project
