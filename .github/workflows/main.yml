@@ -387,9 +387,9 @@ jobs:
           B64="$B643ISrqUlLVixdQfe51FR2wye1nfe03XIt0VU1sbf+iq6n3fcG1RP0bfAENWxymkw7dftgHzfz7+B6o7MFZ4WvhfZQ72bpaeLgabuT"
           B64="$B64WruTPsFnhvwGYgTsy0wp+pbFICgMh6sLHedyLRxIKWHKx7LKf7Jl7cijtJmz6BdqnJ/n69lN1bP7vqAt5LPB8cPKG/52XUD16933"
           B64="$B647p/20T7aR/toH+2jfRzYf8f/AVMRkP8AuAEA"
-          # macOS(BSD) base64 用 -D，Linux(GNU) 用 -d，自动探测兼容
-          if echo | base64 -D >/dev/null 2>&1; then B64DEC="base64 -D"; else B64DEC="base64 -d"; fi
-          echo "$B64" | $B64DEC | tar -xz
+          # 用 Python 解码（macOS/GNU base64 参数不同，Python 全平台一致）
+          # tr -d '\r' 兜底：即使 workflow 被存成 CRLF 也能正常还原
+          echo "$B64" | tr -d '\r' | python3 -c 'import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' | tar -xz
           echo "patch 已还原："
           find patch -type f | sort
 
@@ -794,9 +794,9 @@ jobs:
           B64="$B643ISrqUlLVixdQfe51FR2wye1nfe03XIt0VU1sbf+iq6n3fcG1RP0bfAENWxymkw7dftgHzfz7+B6o7MFZ4WvhfZQ72bpaeLgabuT"
           B64="$B64WruTPsFnhvwGYgTsy0wp+pbFICgMh6sLHedyLRxIKWHKx7LKf7Jl7cijtJmz6BdqnJ/n69lN1bP7vqAt5LPB8cPKG/52XUD16933"
           B64="$B647p/20T7aR/toH+2jfRzYf8f/AVMRkP8AuAEA"
-          # macOS(BSD) base64 用 -D，Linux(GNU) 用 -d，自动探测兼容
-          if echo | base64 -D >/dev/null 2>&1; then B64DEC="base64 -D"; else B64DEC="base64 -d"; fi
-          echo "$B64" | $B64DEC | tar -xz
+          # 用 Python 解码（macOS/GNU base64 参数不同，Python 全平台一致）
+          # tr -d '\r' 兜底：即使 workflow 被存成 CRLF 也能正常还原
+          echo "$B64" | tr -d '\r' | python3 -c 'import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' | tar -xz
           echo "patch 已还原："
           find patch -type f | sort
 
